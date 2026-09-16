@@ -184,6 +184,26 @@ class TransitionPreparationTest {
   }
 
   @Test
+  fun recommendationTransitionCanStageHeavyVideoContentExplicitly() {
+    assertTrue(
+      shouldDeferVideoAuxiliaryContent(
+        preparingRootEnter = false,
+        kind = TransitionKind.ENTER_RECOMMENDATION,
+        phase = SessionPhase.REVEALING_BACKGROUND,
+        stagedContentDeferred = true,
+      )
+    )
+    assertTrue(
+      shouldDeferVideoCommentContent(
+        deferAllAuxiliaryContent = false,
+        kind = TransitionKind.EXIT_RECOMMENDATION,
+        deferRootEnterComments = false,
+        stagedContentDeferred = true,
+      )
+    )
+  }
+
+  @Test
   fun barrierReleasesOnlyAfterEveryRequiredSignal() = runTest {
     val barrier =
       TransitionPreparationBarrier(

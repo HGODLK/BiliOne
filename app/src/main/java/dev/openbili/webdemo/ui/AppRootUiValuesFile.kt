@@ -112,12 +112,14 @@ internal fun computeAppRootUiValues(
       preparingRootEnter = preparingRootEnter,
       kind = activeSession?.kind,
       phase = activeSession?.phase,
+      stagedContentDeferred = activeSession?.deferVideoAuxiliaryContent == true,
     )
   val deferVideoCommentContent =
     shouldDeferVideoCommentContent(
       deferAllAuxiliaryContent = deferVideoAuxiliaryContent,
       kind = activeSession?.kind,
       deferRootEnterComments = activeSession?.deferRootEnterComments == true,
+      stagedContentDeferred = activeSession?.deferVideoCommentContent == true,
     )
   val rootEnterSession = activeSession?.takeIf { it.kind == TransitionKind.ENTER_ROOT }
   val profileEnterSession = activeSession?.takeIf { it.kind == TransitionKind.ENTER_PROFILE }

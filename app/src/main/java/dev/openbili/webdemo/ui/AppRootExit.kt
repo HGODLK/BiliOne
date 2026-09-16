@@ -1061,6 +1061,9 @@ fun startBackToPreviousVideo() {
     // 解码或布局稳定屏障。
     animateVideoExitPrelude(prelude)
     val waitingForCommentMedia = videoState.commentMediaBounds.containsKey(departing.id)
+    // 子页已经淡出。普通推荐返回只需先恢复推荐落点；评论视频仍须挂载评论区，等待其
+    // 实际卡片重新上报稳定坐标。
+    if (!waitingForCommentMedia) session?.deferVideoCommentContent = true
     if (waitingForCommentMedia) videoState.commentMediaBounds.remove(departing.id)
     // 在离场封面开始飞回前恢复并组合父页。旧实现在飞行之后才做，导致覆盖层
     // 底下是空页面。
@@ -1079,6 +1082,7 @@ fun startBackToPreviousVideo() {
       )
     ensureVideoPageData(parentFrame.item)
     withFrameNanos {}
+    awaitMainMessageQueueIdle()
     withFrameNanos {}
     // 评论内媒体由网络解析后才进入评论组合树。若直接使用子页打开时冻结的坐标，
     // 解析完成后的卡片会在封面飞回之后才出现。等待同一视频引用重新上报稳定坐标，
@@ -1107,12 +1111,22 @@ fun startBackToPreviousVideo() {
           )
       }
     }
+    if (session != null) {
+      // 父页仍被退出前奏完整遮住时，先挂载评论区并消化首次组合与测量。这样封面
+      // 飞回期间下层页面始终完整，落地后不会再突然补出评论区。
+      session.panelAlpha.snapTo(1f)
+      if (session.deferVideoCommentContent) {
+        session.deferVideoCommentContent = false
+        withFrameNanos {}
+        awaitMainMessageQueueIdle()
+        withFrameNanos {}
+      }
+    }
     hiddenRecommendationCoverItemId =
       departing.id.takeUnless { departingFrame.sourceWasPlaybackEndRecommendation }
     hiddenPlaybackEndRecommendationCoverItemId =
       departing.id.takeIf { departingFrame.sourceWasPlaybackEndRecommendation }
     if (session != null) {
-      session.panelAlpha.snapTo(1f)
       if (videoExitPrelude === prelude) videoExitPrelude = null
       session.phase = SessionPhase.FLYING
       coroutineScope {
@@ -1143,7 +1157,6 @@ fun startBackToPreviousVideo() {
         0f,
         tween(if (settings.reduceMotion) 90 else 170, easing = FastOutSlowInEasing),
       )
-      withFrameNanos {}
     }
     videoStack = videoStack.dropLast(1)
     transitionSession = null
@@ -1517,12 +1530,23 @@ fun startRecommendedVideo(
     if (session.reverseRequested) return@launchTransition
     // 旧面板在这里已完全透明：在选择子页前先交换其共享数据，让子页只能揭示
     // 自己的保留缓存或加载骨架，绝不显示父页数据。
+    session.phase = SessionPhase.REVEALING_BACKGROUND
+    session.deferVideoAuxiliaryContent = true
+    session.deferVideoCommentContent = true
     videoEntryCache[recommendation.id]?.let(::restoreEntryForFreshPlayback)
       ?: clearVisibleVideoData()
     dataCommitAllowedId = recommendation.id
     mainViewModel.openVideo(recommendation)
     transitionPhase = TransitionPhase.Video(recommendation, bounds)
+    // 先稳定播放器与标题骨架，再分别挂载推荐和评论；三段工作都发生在面板透明期间。
     withFrameNanos {}
+    awaitMainMessageQueueIdle()
+    session.deferVideoAuxiliaryContent = false
+    withFrameNanos {}
+    awaitMainMessageQueueIdle()
+    session.deferVideoCommentContent = false
+    withFrameNanos {}
+    awaitMainMessageQueueIdle()
     session.panelAlpha.animateTo(
       1f,
       tween(if (settings.reduceMotion) 90 else 220, easing = FastOutSlowInEasing),

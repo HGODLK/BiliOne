@@ -317,7 +317,8 @@ internal class AppRootProfileContext(
         return@launch
       session.preparationTimedOut = preparationResult == TransitionPreparationResult.TIMED_OUT
       session.phase = SessionPhase.READY
-      withFrameNanos {}
+      awaitProfileTransitionTargetSettled()
+      if (avatarProfileTransition?.token != session.token || session.closing) return@launch
       session.phase = SessionPhase.FLYING
       coroutineScope {
         launch {
@@ -493,7 +494,8 @@ internal class AppRootProfileContext(
         return@launch
       session.preparationTimedOut = preparationResult == TransitionPreparationResult.TIMED_OUT
       session.phase = SessionPhase.READY
-      withFrameNanos {}
+      awaitProfileTransitionTargetSettled()
+      if (commentProfileTransition?.token != session.token || session.closing) return@launch
       session.phase = SessionPhase.FLYING
       coroutineScope {
         launch {
@@ -568,6 +570,20 @@ internal class AppRootProfileContext(
     }
   }
 
+  /** 在不可见阶段消化资料页首次组合，避免与共享元素飞行动画争抢主线程。 */
+  private suspend fun awaitProfileTransitionTargetSettled() {
+    withFrameNanos {}
+    awaitMainMessageQueueIdle()
+    withFrameNanos {}
+  }
+
+  /** 先提交资料页移除，再恢复播放器，避免解码与返回动画最后一帧重叠。 */
+  private suspend fun resumeVideoAfterProfileTransition() {
+    withFrameNanos {}
+    awaitMainMessageQueueIdle()
+    if (profileLayerSuppressed || profileMid == null) resumeVideoUnderProfile()
+  }
+
   fun completeProfileReturnToArticle() {
     profileStack = profileStack.dropLast(1)
     val parentEntry = profileStack.lastOrNull()
@@ -634,7 +650,7 @@ internal class AppRootProfileContext(
             val parentEntry = profileStack.lastOrNull()
             commentProfileReturnTransition = parentEntry?.commentTransition
             avatarProfileReturnTransition = parentEntry?.avatarTransition
-            resumeVideoUnderProfile()
+            resumeVideoAfterProfileTransition()
           } else if (sourceProfile != null) {
             if (profileStack.size > 1) {
               // 只移除顶层覆盖：每个父页面保持组合且不变。
@@ -654,7 +670,7 @@ internal class AppRootProfileContext(
             if (commentProfileReturnTransition?.token == commentSession.token) {
               commentProfileReturnTransition = null
             }
-            resumeVideoUnderProfile()
+            resumeVideoAfterProfileTransition()
           }
         }
       }
@@ -708,7 +724,7 @@ internal class AppRootProfileContext(
             val parentEntry = profileStack.lastOrNull()
             commentProfileReturnTransition = parentEntry?.commentTransition
             avatarProfileReturnTransition = parentEntry?.avatarTransition
-            resumeVideoUnderProfile()
+            resumeVideoAfterProfileTransition()
           } else if (sourceProfile != null) {
             if (profileStack.size > 1) {
               profileStack = profileStack.dropLast(1)
@@ -727,7 +743,7 @@ internal class AppRootProfileContext(
             if (avatarProfileReturnTransition?.token == avatarSession.token) {
               avatarProfileReturnTransition = null
             }
-            resumeVideoUnderProfile()
+            resumeVideoAfterProfileTransition()
           }
         }
       }

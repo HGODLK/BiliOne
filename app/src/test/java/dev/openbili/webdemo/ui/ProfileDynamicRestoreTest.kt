@@ -54,6 +54,13 @@ class ProfileDynamicRestoreTest {
   }
 
   @Test
+  fun `profile content keeps the shared element lead in and then fades continuously`() {
+    assertEquals(0f, profileTransitionContentAlpha(.28f), 0f)
+    assertEquals(.5f, profileTransitionContentAlpha(.54f), .0001f)
+    assertEquals(1f, profileTransitionContentAlpha(.8f), 0f)
+  }
+
+  @Test
   fun `parent header chrome stays hidden until nested profile is removed`() {
     assertFalse(parentProfileHeaderChromeVisible(nestedProfilePresent = true))
     assertTrue(parentProfileHeaderChromeVisible(nestedProfilePresent = false))

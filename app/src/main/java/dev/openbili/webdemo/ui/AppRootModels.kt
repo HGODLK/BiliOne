@@ -523,8 +523,9 @@ internal fun shouldDeferVideoAuxiliaryContent(
   preparingRootEnter: Boolean,
   kind: TransitionKind?,
   phase: SessionPhase?,
+  stagedContentDeferred: Boolean = false,
 ): Boolean {
-  if (preparingRootEnter) return true
+  if (preparingRootEnter || stagedContentDeferred) return true
   val entering =
     when (kind) {
       TransitionKind.ENTER_ROOT,
@@ -546,8 +547,11 @@ internal fun shouldDeferVideoCommentContent(
   deferAllAuxiliaryContent: Boolean,
   kind: TransitionKind?,
   deferRootEnterComments: Boolean,
+  stagedContentDeferred: Boolean = false,
 ): Boolean =
-  deferAllAuxiliaryContent || (kind == TransitionKind.ENTER_ROOT && deferRootEnterComments)
+  deferAllAuxiliaryContent ||
+    stagedContentDeferred ||
+    (kind == TransitionKind.ENTER_ROOT && deferRootEnterComments)
 
 /**
  * 视频卡片共享元素转场会话。
@@ -579,9 +583,12 @@ internal class CardTransitionSession(
   var transitionBitmap by mutableStateOf<Bitmap?>(null)
   val preparation = TransitionPreparationBarrier(requiredSignals)
   var phase by mutableStateOf(SessionPhase.PREPARING)
-  // 根入口先挂载下层的推荐面板，下一帧再挂载评论面板。推荐页之间的导航永远不会置位该
-  // 标记，因此其保留的父/子面板编排不会被改动。
+  // 根入口先挂载下层的推荐面板，下一帧再挂载评论面板。
   var deferRootEnterComments by mutableStateOf(kind == TransitionKind.ENTER_ROOT)
+  // 推荐视频往返会在共享封面落地附近切换整棵视频页。用独立门控把推荐和评论的首次
+  // 组合拆到不同帧，避免它们与封面飞行或面板揭示争抢主线程帧预算。
+  var deferVideoAuxiliaryContent by mutableStateOf(false)
+  var deferVideoCommentContent by mutableStateOf(false)
   var reverseRequested by mutableStateOf(false)
   var backgroundStarted by mutableStateOf(false)
   var timedOut by mutableStateOf(false)
