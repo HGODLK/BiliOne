@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -45,9 +46,11 @@ fun PressableVideoCard(
   shape: Shape = VideoShapeTokens.Card,
   focusRequester: FocusRequester? = null,
   onControlKeyEvent: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null,
+  bottomClearance: Dp = NavigationCardBottomClearance,
   content: @Composable () -> Unit,
 ) {
-  val bringIntoViewRequester = rememberNavigationBringIntoViewRequester()
+  val bringIntoViewRequester =
+    rememberNavigationBringIntoViewRequester(bottomClearance = bottomClearance)
   val scope = rememberCoroutineScope()
   val interactionSource = remember { MutableInteractionSource() }
   val pressed by interactionSource.collectIsPressedAsState()

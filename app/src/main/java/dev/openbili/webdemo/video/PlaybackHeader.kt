@@ -29,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -91,6 +93,8 @@ internal fun PlaybackHeader(
   onLogin: () -> Unit,
   onShowInfo: () -> Unit,
   onOpenSelection: (() -> Unit)? = null,
+  selectionExpanded: Boolean = false,
+  onSelectionBoundsChanged: (Rect) -> Unit = {},
   panelSlideProgress: () -> Float = { 1f },
   showDeviceStatus: Boolean = true,
   foregroundColor: Color? = null,
@@ -223,7 +227,7 @@ internal fun PlaybackHeader(
             PlaybackPageGlassSurface(
               backdrop = glassBackdrop,
               modifier =
-                Modifier.height(42.dp)
+                Modifier.height(48.dp)
                   .padding(start = 10.dp)
                   .widthIn(min = 138.dp, max = 210.dp)
                   .then(
@@ -247,9 +251,11 @@ internal fun PlaybackHeader(
                         )
                     } else Modifier
                   )
+                  .onGloballyPositioned { onSelectionBoundsChanged(it.boundsInRoot()) }
+                  .semantics { stateDescription = if (selectionExpanded) "已展开选集" else "已收起选集" }
                   .clickable(onClick = onOpenSelection),
               shape = RoundedCornerShape(13.dp),
-              containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .24f),
+              containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (selectionExpanded) .72f else .24f),
               fallbackColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .84f),
             ) {
               Column(

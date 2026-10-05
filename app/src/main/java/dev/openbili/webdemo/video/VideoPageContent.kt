@@ -82,6 +82,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -137,6 +138,7 @@ internal fun commentCanBeDeletedBy(
 @Composable
 internal fun VideoContent(
   item: FeedItem,
+  videoSelection: VideoSelectionPanelState,
   videoInfo: VideoInfo?,
   videoEngagement: VideoEngagement,
   favoriteFolders: List<FavoriteFolder>,
@@ -340,8 +342,8 @@ internal fun VideoContent(
       controlMode = controlModeEnabled,
       controlFocusVisible = controlFocusVisible,
     )
-  LaunchedEffect(controllerOwnsInteraction) {
-    if (controllerOwnsInteraction) {
+  LaunchedEffect(controllerOwnsInteraction, videoSelection.visible) {
+    if (controllerOwnsInteraction || videoSelection.visible) {
       commentComposerBounds = Rect.Zero
       replyTarget = null
       replyTargetRoot = null
@@ -603,8 +605,8 @@ internal fun VideoContent(
       replyPreparation = null
     }
   }
-  BackHandler(enabled = deleteCandidate != null) { deleteCandidate = null }
-  BackHandler(enabled = displayedReplyRoot != null && deleteCandidate == null) {
+  BackHandler(enabled = deleteCandidate != null && !videoSelection.visible) { deleteCandidate = null }
+  BackHandler(enabled = displayedReplyRoot != null && deleteCandidate == null && !videoSelection.visible) {
     if (!replyClosing) replyDismissRequestId += 1L
   }
   Box(
@@ -1026,6 +1028,7 @@ internal fun VideoContent(
           Box(
             Modifier.fillMaxSize().onGloballyPositioned {
               commentExpandedBounds = it.boundsInRoot()
+              videoSelection.targetBounds = commentExpandedBounds
             }
           )
         } else {
@@ -1033,15 +1036,18 @@ internal fun VideoContent(
           Box(
             modifier =
               Modifier.fillMaxSize()
-                .onGloballyPositioned { commentExpandedBounds = it.boundsInRoot() }
+                .onGloballyPositioned {
+                  commentExpandedBounds = it.boundsInRoot()
+                  videoSelection.targetBounds = commentExpandedBounds
+                }
                 .zIndex(2f)
                 .graphicsLayer {
                   val progress = panelSlideProgress().coerceIn(0f, 1f)
                   alpha = progress
                   compositingStrategy = CompositingStrategy.ModulateAlpha
                 }
-                .pointerInput(item.id, displayedReplyRoot?.rpid) {
-                  if (displayedReplyRoot != null) return@pointerInput
+                .pointerInput(item.id, displayedReplyRoot?.rpid, videoSelection.visible) {
+                  if (displayedReplyRoot != null || videoSelection.visible) return@pointerInput
                   val collapseThresholdPx = 24.dp.toPx()
                   val restoreThresholdPx = 32.dp.toPx()
                   awaitPointerEventScope {
@@ -1086,11 +1092,18 @@ internal fun VideoContent(
                 }
           ) {
             Box(
-              Modifier.fillMaxSize().graphicsLayer {
-                // 回复表面接近不透明后，停止在其后合成评论列表：保持仅渲染，
-                // 避免运动期间重组任一 LazyColumn。
-                alpha = (1f - replyTransitionProgress.value * 2.5f).coerceIn(0f, 1f)
-              }
+              Modifier.fillMaxSize()
+                .then(
+                  if (videoSelection.visible) {
+                    Modifier.clearAndSetSemantics {}.focusProperties { canFocus = false }
+                  } else Modifier
+                )
+                .graphicsLayer {
+                  // 覆盖层接近不透明后停止绘制底下评论，保留组合与滚动位置。
+                  alpha =
+                    (1f - maxOf(replyTransitionProgress.value, videoSelection.progress.value) * 2.5f)
+                      .coerceIn(0f, 1f)
+                }
             ) {
               Column(Modifier.fillMaxSize()) {
                 AnimatedVisibility(
@@ -1362,7 +1375,7 @@ internal fun VideoContent(
                   }
                 }
               }
-              if (!commentChromeVisibility.showDockedActions && displayedReplyRoot == null) {
+              if (!commentChromeVisibility.showDockedActions && displayedReplyRoot == null && !videoSelection.visible) {
                 FloatingVideoActions(
                   expanded = floatingActionsExpanded,
                   info = videoInfo,
@@ -1382,7 +1395,7 @@ internal fun VideoContent(
                 )
               }
             }
-            displayedReplyRoot?.let { root ->
+            displayedReplyRoot?.takeUnless { videoSelection.visible }?.let { root ->
               ReplyThreadTransitionContainer(
                 sourceBounds = replySourceBounds,
                 targetBounds = commentExpandedBounds,
@@ -1477,7 +1490,7 @@ internal fun VideoContent(
       },
     )
     val commentComposerVisible =
-      commentPaneBounds.width > 0f && !controllerOwnsInteraction
+      commentPaneBounds.width > 0f && !controllerOwnsInteraction && !videoSelection.visible
     AnimatedVisibility(
       visible = commentComposerVisible,
       modifier =

@@ -80,6 +80,8 @@ internal fun ControllerFullscreenPlaybackScreen(
   title: String = item.title,
   selectionItems: List<ControllerPlaybackActionItem> = emptyList(),
   selectionGroups: List<ControllerPlaybackSelectionGroup> = emptyList(),
+  videoSelectionInfo: dev.openbili.webdemo.api.VideoInfo? = null,
+  currentCid: Long = 0L,
   moreItems: List<ControllerPlaybackActionItem> = emptyList(),
   qualityItems: List<ControllerPlaybackActionItem> = emptyList(),
   subtitleItems: List<ControllerPlaybackActionItem> = emptyList(),
@@ -103,13 +105,22 @@ internal fun ControllerFullscreenPlaybackScreen(
   playerView: @Composable (Modifier) -> Unit,
 ) {
   val hostView = LocalView.current
+  val videoSelection = rememberVideoSelectionPanelState(item.id, videoSelectionInfo, currentCid)
   val focusRequester = remember(item.id) { FocusRequester() }
   val actionFocusRequester = remember(item.id) { FocusRequester() }
   val playbackEndFocusRequester = remember(item.id) { FocusRequester() }
   val firstFrameVisible = renderedVideoId == item.id && renderedVideoFrameCount > 0
   val playbackError = playerState is PlayerState.Error
-  var overlay by remember(item.id) { mutableStateOf(ControllerPlaybackOverlay.HIDDEN) }
-  var panel by remember(item.id) { mutableStateOf(ControllerPlaybackPanel.NONE) }
+  var overlay by remember(item.id) {
+    mutableStateOf(
+      if (videoSelection.expanded) ControllerPlaybackOverlay.PANEL else ControllerPlaybackOverlay.HIDDEN
+    )
+  }
+  var panel by remember(item.id) {
+    mutableStateOf(
+      if (videoSelection.expanded) ControllerPlaybackPanel.SELECTION else ControllerPlaybackPanel.NONE
+    )
+  }
   var displayedPositionMs by remember(item.id) { mutableLongStateOf(currentPositionMs()) }
   var seekFeedback by remember(item.id) { mutableStateOf<String?>(null) }
   var gestureFeedback by remember(item.id) { mutableStateOf<GestureIndicator?>(null) }
@@ -125,7 +136,14 @@ internal fun ControllerFullscreenPlaybackScreen(
 
   LaunchedEffect(item.id) {
     androidx.compose.runtime.withFrameNanos {}
-    runCatching { focusRequester.requestFocus() }
+    if (!videoSelection.expanded) runCatching { focusRequester.requestFocus() }
+  }
+
+  LaunchedEffect(videoSelection.expanded) {
+    if (!videoSelection.expanded && panel == ControllerPlaybackPanel.SELECTION) {
+      panel = ControllerPlaybackPanel.NONE
+      overlay = ControllerPlaybackOverlay.INFO
+    }
   }
 
   LaunchedEffect(item.id, firstFrameVisible, playbackError) {
@@ -167,6 +185,9 @@ internal fun ControllerFullscreenPlaybackScreen(
   }
 
   fun showPanel(target: ControllerPlaybackPanel) {
+    if (target == ControllerPlaybackPanel.SELECTION && videoSelectionInfo != null) {
+      videoSelection.open()
+    }
     panel = target
     overlay = ControllerPlaybackOverlay.PANEL
   }
@@ -183,6 +204,7 @@ internal fun ControllerFullscreenPlaybackScreen(
   fun handleBack() {
     when {
       panel != ControllerPlaybackPanel.NONE -> {
+        videoSelection.close()
         panel = ControllerPlaybackPanel.NONE
         overlay = ControllerPlaybackOverlay.INFO
         runCatching { focusRequester.requestFocus() }
@@ -427,7 +449,11 @@ internal fun ControllerFullscreenPlaybackScreen(
         Modifier.fillMaxSize().background(Color.Black.copy(alpha = .26f)).zIndex(5f),
         contentAlignment = Alignment.CenterEnd,
       ) {
-        ControllerPlaybackSelectionPanel(
+        if (videoSelection.expanded) ControllerVideoSelectionPanel(
+          state = videoSelection,
+          onAction = onControllerAction,
+          onBack = ::handleBack,
+        ) else ControllerPlaybackSelectionPanel(
           selectionItems = selectionItems,
           selectionGroups = selectionGroups,
           onItemClick = { selected ->

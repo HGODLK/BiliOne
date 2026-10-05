@@ -71,6 +71,7 @@ internal fun AppRootArticleLayer(
           returningVideoToArticle = returningVideoToArticle,
           retainedArticleDepth = ctx.articleSuspendedVideo?.retainedArticleDepth,
           frameIndex = frameIndex,
+          suspendedVideoCoversCurrent = ctx.articleSuspendedVideo?.coversCurrentVideo == true,
         )
       Box(
         Modifier.fillMaxSize().graphicsLayer {

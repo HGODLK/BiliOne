@@ -456,6 +456,8 @@ internal class AppRootVideoContext(
               title = videoInfo?.title ?: item.title,
               selectionItems = controllerMenu.selectionItems,
               selectionGroups = controllerMenu.selectionGroups,
+              videoSelectionInfo = videoInfo.takeIf { bangumiPageUi == null },
+              currentCid = historyCid,
               moreItems = controllerMenu.moreItems,
               qualityItems = controllerMenu.qualityItems,
               subtitleItems = controllerMenu.subtitleItems,
@@ -609,7 +611,7 @@ internal class AppRootVideoContext(
                 // 番剧详情页仍是视频页，但从其评论打开的资料页可见期间，它不能
                 // 声称自己在前台。
                 profileSuppressed = profileLayerSuppressed,
-              ) && articleSuspendedVideo == null,
+              ) && articleSuspendedVideo?.coversCurrentVideo != true,
             pageExitAlpha = { videoExitPrelude?.pageAlpha?.value ?: 1f },
             retainBackgroundDuringPageExit = transitionPhase is TransitionPhase.ToPreviousVideo,
             playerControlsVisible = playerControlsVisible,

@@ -383,6 +383,8 @@ internal fun CommentRow(
   val fallbackBottomClearancePx =
     with(LocalDensity.current) { NavigationCardBottomClearance.toPx() }
   val bringIntoViewMarginPx = with(LocalDensity.current) { 16.dp.toPx() }
+  val linkedArticleBottomClearance =
+    with(LocalDensity.current) { maxOf(bottomClearancePx, fallbackBottomClearancePx).toDp() }
   suspend fun revealCommentForNavigation() {
     val clearance = maxOf(bottomClearancePx, fallbackBottomClearancePx)
     val bounds = measuredBounds.card.rect()
@@ -452,7 +454,9 @@ internal fun CommentRow(
     paletteScope.launch {
       // 先让标题装饰淡出，再捕获专栏封面的共享元素起点。
       kotlinx.coroutines.delay(160)
-      revealCommentForNavigation()
+      // 专栏卡已按自身高度滚入安全视口；不能再把整条长评论滚回顶部。
+      withFrameNanos {}
+      withFrameNanos {}
       val bounds =
         linkedArticleBounds[article.stableId]?.takeIf { it.width > 0f && it.height > 0f }
           ?: clickedBounds.takeIf { it.width > 0f && it.height > 0f }
@@ -792,6 +796,7 @@ internal fun CommentRow(
             loadKey = "${comment.rpid}:${reference.startIndex}",
             compact = true,
             compactHeight = linkedArticleCompactHeight,
+            bottomClearance = linkedArticleBottomClearance,
           )
         }
       }

@@ -432,8 +432,7 @@ fun VideoScreen(
 
   val showVideoInfoState = remember(item.id) { mutableStateOf(false) }
   var showVideoInfo by showVideoInfoState
-  val showVideoSelectionState = remember(item.id) { mutableStateOf(false) }
-  var showVideoSelection by showVideoSelectionState
+  val videoSelection = rememberVideoSelectionPanelState(item.id, videoInfo, currentCid)
   val showBangumiEpisodeSelectionState = remember { mutableStateOf(false) }
   var showBangumiEpisodeSelection by showBangumiEpisodeSelectionState
   val showBangumiInfoState =
@@ -985,7 +984,7 @@ fun VideoScreen(
       playbackEnded ||
       playerState !is PlayerState.Ready ||
       showVideoInfo ||
-      showVideoSelection ||
+      videoSelection.visible ||
       showBangumiEpisodeSelection ||
       showBangumiInfo ||
       showOfflineCacheChooser
@@ -1028,7 +1027,7 @@ fun VideoScreen(
         fullscreenControlsLocked ||
         playbackEnded ||
         showVideoInfo ||
-        showVideoSelection ||
+        videoSelection.visible ||
         showBangumiEpisodeSelection ||
         showBangumiInfo ||
         showOfflineCacheChooser,
@@ -1328,7 +1327,10 @@ fun VideoScreen(
                   }
                   (videoInfo?.collection?.episodes?.size ?: 0) > 1 ||
                     (videoInfo?.pages?.size ?: 0) > 1 -> {
-                    { showVideoSelection = true }
+                    {
+                      exitFullscreenAnimated()
+                      videoSelection.open()
+                    }
                   }
                   else -> null
                 },
@@ -1749,7 +1751,9 @@ fun VideoScreen(
             onlineViewerText = onlineViewerText,
             description = description,
             currentCid = currentCid,
-            onOpenSelection = { showVideoSelection = true },
+            onOpenSelection = videoSelection::toggle,
+            selectionExpanded = videoSelection.expanded,
+            onSelectionBoundsChanged = { videoSelection.sourceBounds = it },
             onBack = {
               leaveHdrPlaybackPage()
               onBack()
@@ -1798,6 +1802,7 @@ fun VideoScreen(
         Box(Modifier.fillMaxSize()) {
           VideoContent(
             item = item,
+            videoSelection = videoSelection,
             videoInfo = videoInfo,
             videoEngagement = videoEngagement,
             favoriteFolders = favoriteFolders,
@@ -2047,11 +2052,25 @@ fun VideoScreen(
         modifier = Modifier.fillMaxSize().zIndex(50f),
       )
     }
+    VideoSelectionOverlay(
+      state = videoSelection,
+      rootBounds = videoScreenBounds,
+      ready = !fullscreenLayerVisible && !fullscreenTransitionBusy,
+      reduceMotion = settings.reduceMotion,
+      controlEnabled = controlMode,
+      onPageSelected = onVideoPageSelected,
+      onEpisodeSelected = onCollectionEpisodeSelected,
+      onClosed = {
+        if (controlMode) {
+          requestVideoControlFocus(controlScope, controlHeaderSelectionFocusRequester)
+        }
+      },
+      modifier = Modifier.zIndex(60f),
+    )
     VideoScreenDialogs(
       controlMode = controlMode,
       controlScope = controlScope,
       controlHeaderDetailsFocusRequester = controlHeaderDetailsFocusRequester,
-      controlHeaderSelectionFocusRequester = controlHeaderSelectionFocusRequester,
       controlBangumiDetailFocusRequester = controlBangumiDetailFocusRequester,
       controlBangumiEpisodeFocusRequester = controlRecommendationFocusRequester,
       item = item,
@@ -2059,9 +2078,6 @@ fun VideoScreen(
       onlineViewerText = onlineViewerText,
       description = description,
       bangumiPage = bangumiPage,
-      currentCid = currentCid,
-      onVideoPageSelected = onVideoPageSelected,
-      onCollectionEpisodeSelected = onCollectionEpisodeSelected,
       onBangumiEpisodeSelected = onBangumiEpisodeSelected,
       onBangumiSeasonSelected = onBangumiSeasonSelected,
       onControlBangumiEpisodeSelected = {
@@ -2073,7 +2089,6 @@ fun VideoScreen(
       },
       onTogglePlayPause = onTogglePlayPause,
       showVideoInfoState = showVideoInfoState,
-      showVideoSelectionState = showVideoSelectionState,
       showBangumiEpisodeSelectionState = showBangumiEpisodeSelectionState,
       showBangumiInfoState = showBangumiInfoState,
       showOfflineCacheChooserState = showOfflineCacheChooserState,

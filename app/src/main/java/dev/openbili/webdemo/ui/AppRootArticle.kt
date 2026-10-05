@@ -148,7 +148,10 @@ internal class AppRootArticleContext(
     cardBounds: Rect?,
     origin: VideoOrigin = VideoOrigin.OTHER,
     commentTarget: CommentNavigationTarget? = null,
-  ) = startEnterVideoRef(item, cardBounds, origin, commentTarget)
+  ) {
+    if (origin == VideoOrigin.ARTICLE && !prepareArticleVideoEntry()) return
+    startEnterVideoRef(item, cardBounds, origin, commentTarget)
+  }
 
   fun startProfileVideo(profileEntryId: Long, item: FeedItem, cardBounds: Rect) =
     startProfileVideoRef(profileEntryId, item, cardBounds)
@@ -232,58 +235,9 @@ internal class AppRootArticleContext(
     }
   }
 
-  fun suspendVideoForArticle(): Boolean {
-    val current = appState.selectedVideo ?: return true
-    if (transitionSession != null || transitionPhase !is TransitionPhase.Video) return false
-    cacheEntry(snapshotEntry(current))
-    commitPlaybackProgress()
-    val wasPlaying = playerViewModel.exoPlayer?.isPlaying == true
-    val playerWasReady = playerState is dev.openbili.webdemo.PlayerState.Ready
-    playerViewModel.exoPlayer?.pause()
-    playerViewModel.cancelPendingLoad()
-    articleSuspendedVideo =
-      SuspendedArticleVideo(
-        item = current,
-        stack =
-          videoStack.ifEmpty { listOf(StackFrame(current.id, current, PageOrigin.Other, null)) },
-        retainedArticleDepth = articleStack.size,
-        wasPlaying = wasPlaying,
-        playerWasReady = playerWasReady,
-      )
-    dataCommitAllowedId = null
-    playerActivationId = null
-    return true
-  }
+  fun suspendVideoForArticle(): Boolean = captureVideoForArticle()
 
-  fun restoreVideoSuspendedByArticle() {
-    val suspended = articleSuspendedVideo ?: return
-    if (appState.selectedVideo?.id != suspended.item.id) {
-      val retained = videoEntryCache[suspended.item.id]
-      if (retained != null) restoreEntry(retained) else clearVisibleVideoData()
-      videoStack = suspended.stack
-      mainViewModel.openVideo(suspended.item)
-    }
-    dataCommitAllowedId = suspended.item.id
-    playerActivationId = suspended.item.id
-    transitionPhase =
-      TransitionPhase.Video(suspended.item, suspended.stack.lastOrNull()?.sourceCardBounds)
-    articleSuspendedVideo = null
-    if (suspended.playerWasReady) {
-      showEmbeddedCover = false
-      if (suspended.wasPlaying) playerViewModel.exoPlayer?.play()
-      else playerViewModel.exoPlayer?.pause()
-    } else {
-      val retained = videoEntryCache[suspended.item.id]
-      showEmbeddedCover = true
-      playerViewModel.loadVideo(
-        suspended.item,
-        startPositionMs = retained?.savedPositionMs ?: 0L,
-        preferredStreamIndex = retained?.qualityIndex,
-        preferredResolutionMode = currentPreferredResolutionMode(),
-        page = retainedPlaybackPage(suspended.item.id),
-      )
-    }
-  }
+  fun restoreVideoSuspendedByArticle() = resumeArticleParentVideo()
 
   fun startEnterArticle(
     article: ArticleItem,
@@ -295,7 +249,7 @@ internal class AppRootArticleContext(
     pendingArticleCommentTarget = commentTarget
     val nested = articleStack.isNotEmpty()
     if (origin == ArticleOrigin.VIDEO) {
-      if (articleSuspendedVideo == null && !suspendVideoForArticle()) return
+      if (articleSuspendedVideo?.coversCurrentVideo != true && !suspendVideoForArticle()) return
     } else if (!nested && !suspendVideoForArticle()) {
       return
     }

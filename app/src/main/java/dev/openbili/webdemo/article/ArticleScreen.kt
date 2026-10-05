@@ -1,6 +1,5 @@
 package dev.openbili.webdemo.article
 
-import android.view.KeyEvent
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -11,8 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -66,17 +63,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -169,8 +161,7 @@ fun ArticleScreen(
   val scope = rememberCoroutineScope()
   val listState = rememberLazyListState()
   val controlMode = LocalControlMode.current
-  val controlReaderFocusRequester = remember { FocusRequester() }
-  var controlReaderFocused by remember(article.id) { mutableStateOf(false) }
+  val readerControls = remember(article.id) { ArticleReaderControls() }
   val imageLoadPolicy = rememberListFeedImageLoadPolicy(listState)
   val shownArticle = detail?.article ?: article
   val commentOid = detail?.commentOid ?: article.id
@@ -207,10 +198,10 @@ fun ArticleScreen(
       (sharedEmotes + localEmotePackages.flatMap { it.emotes }).distinctBy { it.text }
     }
   val emoteCatalog = remember(availableEmotes) { availableEmotes.associateBy { it.text } }
-  LaunchedEffect(controlMode, article.id, contentLoadEnabled) {
-    if (controlMode) {
+  LaunchedEffect(controlMode, article.id, contentLoadEnabled, interactionEnabled) {
+    if (controlMode && interactionEnabled) {
       withFrameNanos {}
-      runCatching { controlReaderFocusRequester.requestFocus() }
+      readerControls.restoreFocus()
     }
   }
 
@@ -453,7 +444,10 @@ fun ArticleScreen(
   BackHandler(
     enabled =
       backEnabled && interactionEnabled && imagePreview == null && displayedReplyRoot == null,
-    onBack = ::requestBack,
+    onBack = {
+      if (controlMode && !readerControls.readerFocused) readerControls.readerFocus.requestFocus()
+      else requestBack()
+    },
   )
   BoxWithConstraints(
     Modifier.fillMaxSize().onGloballyPositioned { rootBounds = it.boundsInRoot() }
@@ -502,43 +496,17 @@ fun ArticleScreen(
             fontWeight = FontWeight.SemiBold,
           )
         }
-        CompositionLocalProvider(LocalFeedImageLoadPolicy provides imageLoadPolicy) {
+        CompositionLocalProvider(
+          LocalFeedImageLoadPolicy provides imageLoadPolicy,
+          LocalArticleReaderControls provides readerControls,
+        ) {
           LazyColumn(
             state = listState,
             modifier =
               Modifier.fillMaxSize()
                 .then(
                   if (controlMode) {
-                    Modifier.focusRequester(controlReaderFocusRequester)
-                      .onFocusChanged { controlReaderFocused = it.isFocused }
-                      .controlFocusOutline(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.primary,
-                      )
-                      .onPreviewKeyEvent { event ->
-                        if (!controlReaderFocused) return@onPreviewKeyEvent false
-                        if (
-                          event.type != KeyEventType.KeyDown ||
-                            event.nativeKeyEvent.repeatCount > 0
-                        ) {
-                          return@onPreviewKeyEvent false
-                        }
-                        val direction =
-                          when (event.nativeKeyEvent.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_UP -> -1f
-                            KeyEvent.KEYCODE_DPAD_DOWN -> 1f
-                            else -> return@onPreviewKeyEvent false
-                          }
-                        scope.launch {
-                          val viewport =
-                            (listState.layoutInfo.viewportEndOffset -
-                                listState.layoutInfo.viewportStartOffset)
-                              .coerceAtLeast(1)
-                          listState.animateScrollBy(viewport * .82f * direction)
-                        }
-                        true
-                      }
-                      .focusable()
+                    Modifier.articleReaderControls(readerControls, listState, interactionEnabled)
                   } else Modifier
                 ),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1082,6 +1050,9 @@ private fun ArticleVideoBlock(
   onVideoLongClick: (FeedItem) -> Unit,
   onVideoBoundsChanged: (FeedItem, Rect) -> Unit,
 ) {
+  val controlMode = LocalControlMode.current
+  val readerControls = LocalArticleReaderControls.current
+  val videoFocus = remember(block.bvid) { FocusRequester() }
   var video by remember(block.bvid) { mutableStateOf<FeedItem?>(null) }
   LaunchedEffect(block.bvid) {
     video =
@@ -1102,13 +1073,21 @@ private fun ArticleVideoBlock(
     } else {
       RecommendationCard(
         item = item,
-        onClick = { bounds -> if (interactionEnabled) onVideo(item, bounds) },
+        onClick = { bounds ->
+          if (interactionEnabled) {
+            readerControls?.returnVideoFocus = videoFocus
+            onVideo(item, bounds)
+          }
+        },
         onLongClick = { if (interactionEnabled) onVideoLongClick(item) },
         coverVisible = item.id != hiddenVideoCoverItemId,
         onCoverBoundsChanged = { onVideoBoundsChanged(item, it) },
         cardWidth = maxWidth,
         compactHorizontal = true,
         compactHeight = 92.dp,
+        controlEnabled = controlMode && interactionEnabled,
+        controlFocusRequester = videoFocus,
+        controlUseDefaultVerticalNavigation = true,
       )
     }
   }

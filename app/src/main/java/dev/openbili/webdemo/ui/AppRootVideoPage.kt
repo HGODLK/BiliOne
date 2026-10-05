@@ -193,11 +193,19 @@ fun clearVisibleVideoData() {
 fun selectCollectionEpisode(episode: FeedItem): Boolean {
   val current = appState.selectedVideo ?: return false
   if (
-    episode.id == current.id ||
-      transitionSession != null ||
+    transitionSession != null ||
       transitionPhase !is TransitionPhase.Video
   )
     return false
+
+  // 同稿件合集条目复用分 P 切换，不能因缓存条目 ID 相同而忽略实际 CID 的变化。
+  val pageInCurrentVideo = videoInfo?.pages?.firstOrNull { it.cid == episode.playbackPage?.cid }
+  if (pageInCurrentVideo != null) {
+    if (pageInCurrentVideo.cid == historyCid) return false
+    selectVideoPage(pageInCurrentVideo)
+    return true
+  }
+  if (episode.id == current.id) return false
 
   cacheEntry(snapshotEntry(current))
   val inheritedQualityId = playerViewModel.manualPreferredQualityId()
@@ -218,7 +226,8 @@ fun selectCollectionEpisode(episode: FeedItem): Boolean {
   }
   val retained = videoEntryCache[episode.id]
   if (retained != null) restoreEntry(retained) else clearVisibleVideoData()
-  val requestedPage = retainedPlaybackPage(episode.id) ?: episode.playbackPage
+  val requestedPage = episode.playbackPage ?: retainedPlaybackPage(episode.id)
+  val retainedPageMatches = retained == null || requestedPage == null || retained.cid == requestedPage.cid
   val retainedQualityId = retained?.takeIf { it.qualityManuallySelected }?.qualityId
   playerSession.clearPlaybackEnded()
   showEmbeddedCover = true
@@ -234,12 +243,12 @@ fun selectCollectionEpisode(episode: FeedItem): Boolean {
   ensureVideoPageData(episode)
   playerViewModel.loadVideo(
     item = episode,
-    startPositionMs = retained?.savedPositionMs ?: 0L,
+    startPositionMs = retained?.savedPositionMs?.takeIf { retainedPageMatches } ?: 0L,
     preferredStreamIndex = retained?.qualityIndex,
     preferredStreamQualityId = inheritedQualityId ?: retainedQualityId,
     preferredResolutionMode = currentPreferredResolutionMode(),
     page = requestedPage,
-    restoreSavedProgress = retained?.playbackEnded != true,
+    restoreSavedProgress = retainedPageMatches && retained?.playbackEnded != true,
   )
   return true
 }

@@ -1056,6 +1056,7 @@ internal fun ReplyThreadTransitionContainer(
   targetBounds: Rect,
   progress: () -> Float,
   contentReady: Boolean = true,
+  clipToPane: Boolean = true,
   modifier: Modifier = Modifier,
   content: @Composable () -> Unit,
 ) {
@@ -1068,7 +1069,7 @@ internal fun ReplyThreadTransitionContainer(
   val startScaleY = if (validBounds) sourceBounds.height / targetBounds.height else .96f
   val startX = if (validBounds) sourceBounds.left - targetBounds.left else 0f
   val startY = if (validBounds) sourceBounds.top - targetBounds.top else 0f
-  Box(modifier = modifier.clipToBounds()) {
+  Box(modifier = if (clipToPane) modifier.clipToBounds() else modifier) {
     // 进度只由 RenderNode 支持的图层读取：打开与关闭现在只更新四个变换属性，
     // 无需重组回复列表或在主线程显式录制大 GraphicsLayer。
     Box(

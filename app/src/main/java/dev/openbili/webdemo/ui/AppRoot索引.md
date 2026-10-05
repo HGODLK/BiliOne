@@ -1,7 +1,7 @@
-# AppRoot.kt 导航索引
+# AppRoot 导航索引
 
-> 本文件是 `AppRoot.kt`（约 8100 行）的**地图**，不是行为文档。页面行为见 `软件逻辑.md`，模型与状态机见 `AppRootModels.kt`。
-> 行号以 2026-08-13 的代码为准，会随改动漂移；每次改完 AppRoot.kt 请顺手更新本索引。
+> 本文件是根页面编排与关系栈拆分文件的**地图**，不是行为文档。产品范围见 `docs/scope.md`，模型与状态机见 `AppRootModels.kt`。
+> `AppRoot.kt` 当前约 1450 行，视频、专栏、个人空间等实现已拆分到同目录文件。下方历史行号会随改动漂移；修改根导航或关系栈后请顺手更新本索引。
 
 ## 1. 整体结构
 
@@ -71,8 +71,10 @@ AppRoot 是单 Activity 应用的全部页面编排器：一个根 Box 里按 zI
 ### 3.5 退出前奏（3635-3736）
 `beginVideoExitPrelude`（3635，静止封面+页面淡出的前奏数据结构）、`animateVideoExitPrelude`（3662：封面 140ms 淡入 → 提交帧 → 页面 200ms 淡出）、`fadeOutVideoExitPrelude`（3707）。三段式返回纪律：封面先接管、再飞行、最后真实封面交叉淡入——见 `软件逻辑.md`。
 
-### 3.6 专栏（5037-5459 区）
-`loadArticleDetail`（5037）、`awaitStableArticleHeroBounds`（5061）、`articleSourceBounds`/`hideArticleSource`（5078/5088）、`suspendVideoForArticle`/`restoreVideoSuspendedByArticle`（5102/5130）、`startEnterArticle`（5160）、`startExitArticle`（5356）、`openInteractionTarget`（5244，评论目标导航）。
+### 3.6 专栏与专栏内视频
+专栏栈和页面状态在 `AppRootArticle.kt`：`loadArticleDetail`、`awaitStableArticleHeroBounds`、`articleSourceBounds`、`hideArticleSource`、`suspendVideoForArticle`、`restoreVideoSuspendedByArticle`、`startEnterArticle`、`startExitArticle`、`openInteractionTarget`。
+
+专栏内视频关系和播放现场在 `ArticleVideoNavigation.kt`：`prepareArticleVideoEntry` 允许专栏视频接管共享播放器；`captureVideoForArticle` 保存父视频、播放位置和栈；`resumeArticleParentVideo` 返回时恢复父视频及其播放/暂停状态。专栏内继续打开文章时，挂起视频以链式快照保留，逐层返回时恢复对应视频上下文。
 
 ### 3.7 搜索与番剧索引（5459-5756）
 `openSearchResultsAnimated`/`closeSearchResultsAnimated`（5459/5515，主题遮罩 + 空 Surface 缩放）、`openBangumiIndexAnimated`/`closeBangumiIndexAnimated`（5611/5655）。

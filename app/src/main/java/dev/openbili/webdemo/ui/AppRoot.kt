@@ -891,7 +891,8 @@ fun AppRoot(
       val articlePageCoversPlayer =
         articleCoversSuspendedVideo(
           articleDepth = articleStack.size,
-          retainedArticleDepth = articleSuspendedVideo?.retainedArticleDepth,
+          retainedArticleDepth =
+            articleSuspendedVideo?.takeIf { it.coversCurrentVideo }?.retainedArticleDepth,
         )
       val cardTransitionRequiresDanmakuSuppression =
         shouldSuppressDanmakuForCardTransition(

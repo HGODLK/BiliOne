@@ -53,6 +53,7 @@ import dev.openbili.webdemo.api.ArticleItem
 import dev.openbili.webdemo.feed.CoverImage
 import dev.openbili.webdemo.feed.FeedViewModel
 import dev.openbili.webdemo.feed.LoadedFeedImageRegistry
+import dev.openbili.webdemo.ui.NavigationCardBottomClearance
 import dev.openbili.webdemo.ui.PressableVideoCard
 import dev.openbili.webdemo.ui.VideoShapeTokens
 import java.time.Instant
@@ -80,6 +81,7 @@ fun ArticleCard(
   historyLabel: String? = null,
   focusRequester: FocusRequester? = null,
   onControlKeyEvent: ((androidx.compose.ui.input.key.KeyEvent) -> Boolean)? = null,
+  bottomClearance: Dp = NavigationCardBottomClearance,
 ) {
   // 记住封面在根视图中的最新边界，点击时随回调传出供转场定位
   var latestBounds by remember(article.stableId) { mutableStateOf(Rect.Zero) }
@@ -96,6 +98,7 @@ fun ArticleCard(
     modifier = if (compact) Modifier.widthIn(max = 304.dp) else Modifier,
     focusRequester = focusRequester,
     onControlKeyEvent = onControlKeyEvent,
+    bottomClearance = bottomClearance,
   ) {
     Surface(
       modifier = if (compact) modifier.widthIn(max = 304.dp) else modifier.fillMaxWidth(),

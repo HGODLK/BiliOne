@@ -107,6 +107,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
   private var loadJob: Job? = null
   private var loadGeneration = 0L
   private var pendingStartPositionMs = 0L
+  private var pendingPlayWhenReady = true
   private var failedPlaybackPositionMs = 0L
   private var pendingVideoTrackId: String? = null
   private var pendingAudioTrackId: String? = null
@@ -180,6 +181,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     preferredResolutionMode: PreferredResolutionMode = PreferredResolutionMode.HIGH,
     page: VideoPage? = null,
     restoreSavedProgress: Boolean = true,
+    playWhenReady: Boolean = true,
   ) {
     liveRoomId = null
     offlinePlaybackEntry = null
@@ -190,6 +192,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     PlaybackSessionService.publishDetailPlayer(getApplication())
     val requestedStartPositionMs = startPositionMs.coerceAtLeast(0L)
     pendingStartPositionMs = requestedStartPositionMs
+    pendingPlayWhenReady = playWhenReady
     failedPlaybackPositionMs = 0L
     val generation = ++loadGeneration
     loadJob?.cancel()
@@ -677,6 +680,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     )
     loadedVideoId = lastItem?.id
     playDash(data)
+    player.playWhenReady = pendingPlayWhenReady
     if (pendingStartPositionMs > 0L) {
       player.seekTo(pendingStartPositionMs)
       pendingStartPositionMs = 0L

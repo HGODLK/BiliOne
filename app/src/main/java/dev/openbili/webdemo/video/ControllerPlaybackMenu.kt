@@ -23,6 +23,29 @@ internal data class ControllerPlaybackSelectionGroup(
 
 private const val CONTROLLER_SELECTION_GROUP_SIZE = 50
 
+internal fun controllerVideoSelectionGroups(
+  info: VideoInfo
+): List<ControllerPlaybackSelectionGroup> =
+  videoSelectionGroups(info.bvid, info.pages, info.collection).map { group ->
+    val items =
+      if (group.pages.isNotEmpty()) {
+        group.pages.map { page ->
+          ControllerPlaybackActionItem(
+            "page:${page.page}",
+            "${page.page}. ${page.part.ifBlank { "分P ${page.page}" }}",
+          )
+        }
+      } else {
+        group.episodes.map { episode ->
+          ControllerPlaybackActionItem(
+            "collection:${episode.bvid}:${episode.cid}",
+            episode.title.ifBlank { episode.bvid },
+          )
+        }
+      }
+    prepareControllerSelectionGroup(ControllerPlaybackSelectionGroup(group.key, group.title, items))
+  }
+
 internal fun buildControllerPlaybackMenu(
   bangumiPage: BangumiPageUi?,
   videoInfo: VideoInfo?,
@@ -31,38 +54,17 @@ internal fun buildControllerPlaybackMenu(
   playbackSpeed: Float,
 ): ControllerPlaybackMenu {
   val bangumiItems =
-    bangumiPage?.playableEpisodes()?.takeIf { it.size > 1 }?.map { episode ->
-      ControllerPlaybackActionItem(
-        key = "bangumi:${episode.id}",
-        label = episode.displayTitle(bangumiPage.sourceCard.kind),
-      )
-    }.orEmpty()
-  val videoGroups =
-    videoInfo?.let { info ->
-      videoSelectionGroups(info.bvid, info.pages, info.collection).map { group ->
-        val items =
-          if (group.pages.isNotEmpty()) {
-            group.pages.map { page ->
-              ControllerPlaybackActionItem(
-                key = "page:${page.page}",
-                label = "${page.page}. ${page.part.ifBlank { "分P ${page.page}" }}",
-              )
-            }
-          } else {
-            group.episodes.map { episode ->
-              ControllerPlaybackActionItem(
-                key = "collection:${episode.bvid}:${episode.cid}",
-                label = episode.title.ifBlank { episode.bvid },
-              )
-            }
-          }
-        ControllerPlaybackSelectionGroup(
-          key = group.key,
-          label = group.title,
-          items = items,
+    bangumiPage
+      ?.playableEpisodes()
+      ?.takeIf { it.size > 1 }
+      ?.map { episode ->
+        ControllerPlaybackActionItem(
+          key = "bangumi:${episode.id}",
+          label = episode.displayTitle(bangumiPage.sourceCard.kind),
         )
       }
-    }.orEmpty()
+      .orEmpty()
+  val videoGroups = videoInfo?.let(::controllerVideoSelectionGroups).orEmpty()
   val selectionItems: List<ControllerPlaybackActionItem>
   val selectionGroups: List<ControllerPlaybackSelectionGroup>
   if (bangumiItems.isNotEmpty()) {
@@ -75,7 +77,7 @@ internal fun buildControllerPlaybackMenu(
       selectionGroups = chunked
     }
   } else {
-    val preparedGroups = videoGroups.map(::prepareControllerSelectionGroup)
+    val preparedGroups = videoGroups
     if (preparedGroups.size == 1 && preparedGroups.first().children.isEmpty()) {
       selectionItems = preparedGroups.first().items
       selectionGroups = emptyList()
@@ -119,7 +121,8 @@ private fun prepareControllerSelectionGroup(
       group.items.chunked(CONTROLLER_SELECTION_GROUP_SIZE).mapIndexed { index, items ->
         ControllerPlaybackSelectionGroup(
           key = "${group.key}:chunk:${index + 1}",
-          label = "第 ${index * CONTROLLER_SELECTION_GROUP_SIZE + 1}-${index * CONTROLLER_SELECTION_GROUP_SIZE + items.size} 项",
+          label =
+            "第 ${index * CONTROLLER_SELECTION_GROUP_SIZE + 1}-${index * CONTROLLER_SELECTION_GROUP_SIZE + items.size} 项",
           items = items,
         )
       },
@@ -137,7 +140,8 @@ private fun chunkControllerSelectionItems(
     items.chunked(CONTROLLER_SELECTION_GROUP_SIZE).mapIndexed { index, chunk ->
       ControllerPlaybackSelectionGroup(
         key = "$key:chunk:${index + 1}",
-        label = "第 ${index * CONTROLLER_SELECTION_GROUP_SIZE + 1}-${index * CONTROLLER_SELECTION_GROUP_SIZE + chunk.size} 项",
+        label =
+          "第 ${index * CONTROLLER_SELECTION_GROUP_SIZE + 1}-${index * CONTROLLER_SELECTION_GROUP_SIZE + chunk.size} 项",
         items = chunk,
       )
     }

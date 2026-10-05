@@ -187,6 +187,9 @@ internal data class SuspendedArticleVideo(
   val retainedArticleDepth: Int,
   val wasPlaying: Boolean,
   val playerWasReady: Boolean,
+  val entry: VideoPageEntry? = null,
+  val coversCurrentVideo: Boolean = true,
+  val previous: SuspendedArticleVideo? = null,
 )
 
 /**
@@ -200,8 +203,14 @@ internal fun shouldShowArticleFrame(
   returningVideoToArticle: Boolean,
   retainedArticleDepth: Int?,
   frameIndex: Int,
+  suspendedVideoCoversCurrent: Boolean = true,
 ): Boolean =
-  retainedArticleDepth?.let { frameIndex >= it } ?: (!showVideo || returningVideoToArticle)
+  if (
+    retainedArticleDepth != null &&
+      (suspendedVideoCoversCurrent || !showVideo || returningVideoToArticle)
+  ) {
+    frameIndex >= retainedArticleDepth
+  } else !showVideo || returningVideoToArticle
 
 /** 判断当前是否正在“返回被挂起的视频”：保留深度与剩余文章深度恰好相等。 */
 internal fun isReturningToSuspendedVideo(

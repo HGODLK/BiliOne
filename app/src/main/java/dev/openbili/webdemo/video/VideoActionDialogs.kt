@@ -595,6 +595,7 @@ internal fun RecommendationCard(
   controlDownFocusRequester: FocusRequester? = null,
   controlAtHorizontalStart: Boolean = false,
   controlAtHorizontalEnd: Boolean = false,
+  controlUseDefaultVerticalNavigation: Boolean = false,
 ) {
   var coverBounds by remember { mutableStateOf(Rect.Zero) }
   val bringIntoViewRequester = rememberNavigationBringIntoViewRequester()
@@ -638,6 +639,9 @@ internal fun RecommendationCard(
                 if (event.type == KeyEventType.KeyDown) {
                   when (nativeEvent.keyCode) {
                     AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                      if (controlUseDefaultVerticalNavigation && controlUpFocusRequester == null) {
+                        return@onPreviewKeyEvent false
+                      }
                       if (nativeEvent.repeatCount == 0) {
                         controlUpFocusRequester?.let { requester ->
                           scope.launch { runCatching { requester.requestFocus() } }
@@ -646,6 +650,9 @@ internal fun RecommendationCard(
                       return@onPreviewKeyEvent true
                     }
                     AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                      if (controlUseDefaultVerticalNavigation && controlDownFocusRequester == null) {
+                        return@onPreviewKeyEvent false
+                      }
                       if (nativeEvent.repeatCount == 0) {
                         controlDownFocusRequester?.let { requester ->
                           scope.launch { runCatching { requester.requestFocus() } }

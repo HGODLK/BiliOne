@@ -26,14 +26,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,10 +84,7 @@ import dev.openbili.webdemo.api.BiliEmote
 import dev.openbili.webdemo.api.CommentImage
 import dev.openbili.webdemo.api.CommentItem
 import dev.openbili.webdemo.api.FollowingGroup
-import dev.openbili.webdemo.api.VideoCollectionEpisode
 import dev.openbili.webdemo.api.VideoInfo
-import dev.openbili.webdemo.api.VideoPage
-import dev.openbili.webdemo.feed.CoverImage
 import dev.openbili.webdemo.feed.FeedItem
 import dev.openbili.webdemo.ui.PullRefreshContainer
 import dev.openbili.webdemo.ui.VideoPageSurfaceTokens
@@ -109,6 +104,8 @@ internal fun VideoHeader(
   description: String,
   currentCid: Long,
   onOpenSelection: () -> Unit,
+  selectionExpanded: Boolean = false,
+  onSelectionBoundsChanged: (Rect) -> Unit = {},
   onBack: () -> Unit,
   onHome: () -> Unit,
   onProfileClick: (Long, String?, String?, Rect) -> Unit,
@@ -131,7 +128,8 @@ internal fun VideoHeader(
   controlFocus: PlaybackHeaderControlFocus? = null,
 ) {
   val collection = info?.collection
-  val collectionIndex = collection?.episodes?.indexOfFirst { it.bvid == info.bvid } ?: -1
+  val collectionIndex =
+    collection?.let { collectionSelectedIndex(it.episodes, info.bvid, currentCid) } ?: -1
   val pageIndex = info?.pages?.indexOfFirst { it.cid == currentCid } ?: -1
   val selectionTitle =
     when {
@@ -141,9 +139,9 @@ internal fun VideoHeader(
     }
   val selectionProgress =
     when {
-      collection != null -> "(${collectionIndex.coerceAtLeast(0) + 1}/${collection.episodes.size})"
+      collection != null -> selectionProgressText(collectionIndex, collection.episodes.size)
       (info?.pages?.size ?: 0) > 1 ->
-        "(${pageIndex.coerceAtLeast(0) + 1}/${info?.pages?.size ?: 0})"
+        selectionProgressText(pageIndex, info?.pages?.size ?: 0)
       else -> ""
     }
   val face = info?.uploaderFace?.takeIf(String::isNotBlank) ?: item.uploaderFace
@@ -186,6 +184,8 @@ internal fun VideoHeader(
     onLogin = onLogin,
     onShowInfo = onShowInfo,
     onOpenSelection = onOpenSelection.takeIf { selectionTitle != null },
+    selectionExpanded = selectionExpanded,
+    onSelectionBoundsChanged = onSelectionBoundsChanged,
     panelSlideProgress = panelSlideProgress,
     showDeviceStatus = showDeviceStatus,
     foregroundColor = foregroundColor,
@@ -193,326 +193,6 @@ internal fun VideoHeader(
     controlFocus = controlFocus,
   )
 }
-
-@Composable
-internal fun VideoSelectionTile(
-  info: VideoInfo,
-  currentCid: Long,
-  onPageSelected: (VideoPage) -> Unit,
-  onEpisodeSelected: (VideoCollectionEpisode, Rect) -> Unit,
-  onDismiss: () -> Unit,
-) {
-  val collection = info.collection
-  val selectionGroups =
-    remember(info.bvid, info.pages, collection) {
-      videoSelectionGroups(info.bvid, info.pages, collection)
-    }
-  var selectedGroupKey by
-    remember(info.bvid, collection?.id) {
-      mutableStateOf(selectionGroups.firstOrNull()?.key.orEmpty())
-    }
-  val selectedGroup =
-    selectionGroups.firstOrNull { it.key == selectedGroupKey } ?: selectionGroups.firstOrNull()
-  Dialog(onDismissRequest = onDismiss) {
-    Surface(
-      modifier = Modifier.widthIn(min = 620.dp, max = 760.dp).heightIn(max = 620.dp),
-      shape = RoundedCornerShape(26.dp),
-      color = MaterialTheme.colorScheme.surface,
-      tonalElevation = 8.dp,
-      shadowElevation = 0.dp,
-    ) {
-      Column(Modifier.padding(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f)) {
-            Text(
-              if (collection != null) "合集 ${collection.title}" else "视频选集",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-            Text(
-              if (collection != null) {
-                buildString {
-                  append("共 ${collection.episodes.size} 集")
-                  if (info.pages.size > 1) append(" · 当前视频 ${info.pages.size} 个分P")
-                }
-              }
-              else "共 ${info.pages.size} 个分 P",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          TextButton(onClick = onDismiss) { Text("关闭") }
-        }
-        Spacer(Modifier.height(12.dp))
-        if (selectionGroups.size > 1 && selectedGroup != null) {
-          Row(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-            LazyColumn(
-              modifier = Modifier.width(184.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              items(selectionGroups, key = VideoSelectionGroup::key) { group ->
-                val selected = group.key == selectedGroup.key
-                Surface(
-                  modifier = Modifier.fillMaxWidth().clickable { selectedGroupKey = group.key },
-                  shape = RoundedCornerShape(14.dp),
-                  color =
-                    if (selected) MaterialTheme.colorScheme.primaryContainer
-                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .54f),
-                ) {
-                  Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    Text(
-                      group.title,
-                      maxLines = 2,
-                      overflow = TextOverflow.Ellipsis,
-                      fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    )
-                    Text(
-                      group.subtitle,
-                      style = MaterialTheme.typography.labelSmall,
-                      color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                  }
-                }
-              }
-            }
-            Spacer(Modifier.width(12.dp))
-            VideoSelectionGroupContent(
-              group = selectedGroup,
-              currentBvid = info.bvid,
-              currentCid = currentCid,
-              onPageSelected = onPageSelected,
-              onEpisodeSelected = onEpisodeSelected,
-              modifier = Modifier.weight(1f),
-            )
-          }
-        } else if (selectedGroup != null) {
-          VideoSelectionGroupContent(
-            group = selectedGroup,
-            currentBvid = info.bvid,
-            currentCid = currentCid,
-            onPageSelected = onPageSelected,
-            onEpisodeSelected = onEpisodeSelected,
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-          )
-        }
-      }
-    }
-  }
-}
-
-internal data class VideoSelectionGroup(
-  val key: String,
-  val title: String,
-  val subtitle: String,
-  val pages: List<VideoPage> = emptyList(),
-  val episodes: List<VideoCollectionEpisode> = emptyList(),
-)
-
-internal fun videoSelectionGroups(
-  currentBvid: String,
-  pages: List<VideoPage>,
-  collection: dev.openbili.webdemo.api.VideoCollection?,
-): List<VideoSelectionGroup> = buildList {
-  if (pages.isNotEmpty() && (collection == null || pages.size > 1)) {
-    add(
-      VideoSelectionGroup(
-        key = "pages:$currentBvid",
-        title = "分P",
-        subtitle = "${pages.size} 个分P",
-        pages = pages,
-      )
-    )
-  }
-  if (collection != null) {
-    val sections = collection.sections.filter { it.episodes.isNotEmpty() }
-    if (sections.isEmpty()) {
-      add(
-        VideoSelectionGroup(
-          key = "collection:${collection.id}",
-          title = collection.title.ifBlank { "合集" },
-          subtitle = "${collection.episodes.size} 个视频",
-          episodes = collection.episodes,
-        )
-      )
-    } else {
-      sections.forEach { section ->
-        add(
-          VideoSelectionGroup(
-            key = "collection:${collection.id}:${section.id}",
-            title = section.title,
-            subtitle = "${section.episodes.size} 个视频",
-            episodes = section.episodes,
-          )
-        )
-      }
-    }
-  }
-}
-
-@Composable
-private fun VideoSelectionGroupContent(
-  group: VideoSelectionGroup,
-  currentBvid: String,
-  currentCid: Long,
-  onPageSelected: (VideoPage) -> Unit,
-  onEpisodeSelected: (VideoCollectionEpisode, Rect) -> Unit,
-  modifier: Modifier,
-) {
-  val selectedIndex =
-    if (group.pages.isNotEmpty()) group.pages.indexOfFirst { it.cid == currentCid }
-    else group.episodes.indexOfFirst { episode ->
-      collectionEpisodeSelected(episode, group.episodes, currentBvid, currentCid)
-    }
-  val listState =
-    remember(group.key, currentBvid, currentCid) {
-      LazyListState(firstVisibleItemIndex = (selectedIndex - 2).coerceAtLeast(0))
-    }
-  if (group.pages.isNotEmpty()) {
-    LazyColumn(
-      state = listState,
-      modifier = modifier,
-      verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-      items(group.pages, key = VideoPage::cid) { page ->
-        val selected = page.cid == currentCid
-        Surface(
-          modifier = Modifier.fillMaxWidth().clickable(enabled = !selected) { onPageSelected(page) },
-          shape = RoundedCornerShape(15.dp),
-          color =
-            if (selected) MaterialTheme.colorScheme.primaryContainer
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .54f),
-        ) {
-          Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            Text(
-              "P${page.page}",
-              color = MaterialTheme.colorScheme.primary,
-              fontWeight = FontWeight.Bold,
-              modifier = Modifier.width(54.dp),
-            )
-            Text(
-              page.part.ifBlank { "第 ${page.page} P" },
-              modifier = Modifier.weight(1f),
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              formatPlayerTime(page.durationSeconds * 1000L),
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-        }
-      }
-    }
-  } else {
-    CollectionEpisodeList(
-      episodes = group.episodes,
-      currentBvid = currentBvid,
-      currentCid = currentCid,
-      onEpisodeSelected = onEpisodeSelected,
-      listState = listState,
-      modifier = modifier,
-    )
-  }
-}
-
-@Composable
-private fun CollectionEpisodeList(
-  episodes: List<VideoCollectionEpisode>,
-  currentBvid: String,
-  currentCid: Long,
-  onEpisodeSelected: (VideoCollectionEpisode, Rect) -> Unit,
-  listState: LazyListState,
-  modifier: Modifier = Modifier,
-) {
-  LazyColumn(
-    state = listState,
-    modifier = modifier,
-    verticalArrangement = Arrangement.spacedBy(8.dp),
-  ) {
-    items(episodes, key = ::collectionEpisodeKey) { episode ->
-      var coverBounds by remember(collectionEpisodeKey(episode)) { mutableStateOf(Rect.Zero) }
-      val selected = collectionEpisodeSelected(episode, episodes, currentBvid, currentCid)
-      Surface(
-        modifier =
-          Modifier.fillMaxWidth().clickable(enabled = !selected) {
-            onEpisodeSelected(episode, coverBounds)
-          },
-        shape = RoundedCornerShape(16.dp),
-        color =
-          if (selected) MaterialTheme.colorScheme.primaryContainer
-          else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .54f),
-      ) {
-        Row(
-          Modifier.fillMaxWidth().padding(8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          CoverImage(
-            coverUrl = episode.coverUrl,
-            modifier =
-              Modifier.width(126.dp).onGloballyPositioned { coverBounds = it.boundsInRoot() },
-            shape = RoundedCornerShape(11.dp),
-          )
-          Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(
-              episode.title,
-              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-              maxLines = 2,
-              overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-              "${episode.uploaderName}  ·  ${formatPlayerTime(episode.durationSeconds * 1000L)}",
-              style = MaterialTheme.typography.labelMedium,
-              color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-          }
-          if (selected) Text("播放中", color = MaterialTheme.colorScheme.primary)
-        }
-      }
-    }
-  }
-}
-
-internal fun collectionEpisodeKey(episode: VideoCollectionEpisode): String =
-  "${episode.bvid}:${episode.cid}"
-
-internal fun collectionEpisodeSelected(
-  episode: VideoCollectionEpisode,
-  episodes: List<VideoCollectionEpisode>,
-  currentBvid: String,
-  currentCid: Long,
-): Boolean {
-  if (episode.bvid != currentBvid) return false
-  val sameBvidCount = episodes.count { it.bvid == currentBvid }
-  return sameBvidCount <= 1 || episode.cid <= 0L || currentCid <= 0L || episode.cid == currentCid
-}
-
-internal fun feedItemFromCollectionEpisode(episode: VideoCollectionEpisode) =
-  FeedItem(
-    id = collectionEpisodeKey(episode),
-    title = episode.title,
-    videoUrl = "https://www.bilibili.com/video/${episode.bvid}",
-    coverUrl = episode.coverUrl,
-    uploader = episode.uploaderName,
-    playCount = formatCompactCount(episode.playCount),
-    duration = formatPlayerTime(episode.durationSeconds * 1000L),
-    uploaderFace = episode.uploaderFace,
-    uploaderMid = episode.uploaderMid,
-    danmakuCount = episode.danmakuCount,
-    publishedAt = episode.publishedAt,
-    playbackPage =
-      episode.cid.takeIf { it > 0L }?.let { cid ->
-        VideoPage(
-          page = 1,
-          cid = cid,
-          part = episode.title,
-          durationSeconds = episode.durationSeconds,
-        )
-      },
-  )
 
 internal data class VideoInfoTileSize(val width: Dp, val height: Dp)
 
