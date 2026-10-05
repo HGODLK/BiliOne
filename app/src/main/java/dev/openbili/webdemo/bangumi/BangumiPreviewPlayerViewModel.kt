@@ -3,10 +3,8 @@ package dev.openbili.webdemo.bangumi
 /**
  * 番剧推荐头图的静音预览播放器。
  *
- * 这是一个屏幕私有、默认静音的轻量播放器，仅服务于推荐头图的悬浮预览。它刻意不持有历史
- * 与详情页状态（详情播放器仍在 PlayerViewModel 中），因此切换预览不会取消或替换视频页。
+ * 这是一个屏幕私有、默认静音的轻量播放器，仅服务于推荐头图的悬浮预览。它刻意不持有历史 与详情页状态（详情播放器仍在 PlayerViewModel 中），因此切换预览不会取消或替换视频页。
  */
-
 import android.app.Application
 import android.net.Uri
 import androidx.annotation.OptIn
@@ -17,33 +15,31 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.dash.DashMediaSource
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import dev.openbili.webdemo.BiliDashManifest
+import dev.openbili.webdemo.DevicePerformancePolicy
+import dev.openbili.webdemo.PlaybackCache
 import dev.openbili.webdemo.api.BiliBangumiApi
 import dev.openbili.webdemo.api.BiliVideoApi
 import dev.openbili.webdemo.api.PlayUrlData
-import dev.openbili.webdemo.BiliDashManifest
 import dev.openbili.webdemo.feed.FeedItem
-import dev.openbili.webdemo.PlaybackCache
-import dev.openbili.webdemo.selectPreferredStreamIndex
-import dev.openbili.webdemo.settings.PreferredResolutionMode
 import java.io.File
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * 预览播放器的状态机：空闲、加载中、就绪、错误。
- */
+/** 预览播放器的状态机：空闲、加载中、就绪、错误。 */
 sealed interface BangumiPreviewPlayerState {
   data object Idle : BangumiPreviewPlayerState
 
@@ -57,8 +53,7 @@ sealed interface BangumiPreviewPlayerState {
 /**
  * 番剧推荐头图专用的屏幕私有、默认静音播放器。
  *
- * 它刻意不持有历史与详情页状态（详情播放器仍位于 [dev.openbili.webdemo.PlayerViewModel] 中），
- * 因此切换预览不会取消或替换视频页。
+ * 它刻意不持有历史与详情页状态（详情播放器仍位于 [dev.openbili.webdemo.PlayerViewModel] 中）， 因此切换预览不会取消或替换视频页。
  */
 @OptIn(UnstableApi::class)
 class BangumiPreviewPlayerViewModel(application: Application) : AndroidViewModel(application) {
@@ -100,27 +95,30 @@ class BangumiPreviewPlayerViewModel(application: Application) : AndroidViewModel
     player?.let {
       return it
     }
-    return ExoPlayer.Builder(getApplication()).build().also { created ->
-      // 单条循环播放，音量跟随静音开关
-      created.repeatMode = Player.REPEAT_MODE_ONE
-      created.volume = if (muted) 0f else 1f
-      created.addListener(
-        object : Player.Listener {
-          override fun onRenderedFirstFrame() {
-            val itemId = created.currentMediaItem?.mediaId.orEmpty()
-            if (itemId.isNotBlank() && itemId == activeItemId) {
-              _state.value = BangumiPreviewPlayerState.Ready(itemId)
+    return ExoPlayer.Builder(getApplication())
+      .setLoadControl(bangumiPreviewLoadControl(DevicePerformancePolicy.isConstrainedImageMode))
+      .build()
+      .also { created ->
+        // 单条循环播放，音量跟随静音开关
+        created.repeatMode = Player.REPEAT_MODE_ONE
+        created.volume = if (muted) 0f else 1f
+        created.addListener(
+          object : Player.Listener {
+            override fun onRenderedFirstFrame() {
+              val itemId = created.currentMediaItem?.mediaId.orEmpty()
+              if (itemId.isNotBlank() && itemId == activeItemId) {
+                _state.value = BangumiPreviewPlayerState.Ready(itemId)
+              }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+              val itemId = activeItemId ?: return
+              _state.value = BangumiPreviewPlayerState.Error(itemId, "预览暂时无法播放")
             }
           }
-
-          override fun onPlayerError(error: PlaybackException) {
-            val itemId = activeItemId ?: return
-            _state.value = BangumiPreviewPlayerState.Error(itemId, "预览暂时无法播放")
-          }
-        }
-      )
-      player = created
-    }
+        )
+        player = created
+      }
   }
 
   fun play(item: FeedItem, muted: Boolean) {
@@ -142,16 +140,25 @@ class BangumiPreviewPlayerViewModel(application: Application) : AndroidViewModel
     playback.clearMediaItems()
     _state.value = BangumiPreviewPlayerState.Loading(item.id)
     loadJob = viewModelScope.launch {
+      var preparedSource: PreparedPreviewSource? = null
       val result = runCatching {
         // 解析地址与构建媒体源都在 IO 线程完成
         val resolved = withContext(Dispatchers.IO) { resolvePreview(item) }
-        withContext(Dispatchers.IO) { resolved to buildMediaSource(resolved, requestGeneration) }
+        withContext(Dispatchers.IO) {
+          buildMediaSource(resolved, requestGeneration).also { preparedSource = it }
+        }
       }
-      if (requestGeneration != generation || activeItemId != item.id) return@launch
+      if (requestGeneration != generation || activeItemId != item.id) {
+        // 已失活的 IO 任务可能刚完成；仅清理自己的临时文件，不能覆盖新预览的资源。
+        preparedSource?.manifestFile?.delete()
+        return@launch
+      }
       result
-        .onSuccess { (_, source) ->
+        .onSuccess { prepared ->
           if (requestGeneration != generation || activeItemId != item.id) return@onSuccess
-          playback.setMediaSource(source)
+          activeManifestFile?.delete()
+          activeManifestFile = prepared.manifestFile
+          playback.setMediaSource(prepared.source)
           playback.prepare()
           playback.playWhenReady = pagePlaybackAllowed
         }
@@ -174,13 +181,12 @@ class BangumiPreviewPlayerViewModel(application: Application) : AndroidViewModel
   // 手势结束后，仅在处于就绪态时续播
   fun resumeAfterGesture() {
     val ready = _state.value as? BangumiPreviewPlayerState.Ready ?: return
-    if (ready.itemId == activeItemId) player?.play()
+    if (pagePlaybackAllowed && ready.itemId == activeItemId) player?.play()
   }
 
-  // 页面失活时暂停并收回播放许可
+  // 手势暂停保留当前帧；离页则取消解析并清空媒体，释放采样缓冲与解码器。
   fun pauseForInactivePage() {
-    pagePlaybackAllowed = false
-    player?.pause()
+    stopForNavigation()
   }
 
   /** 在详情页启动自己的全局播放器前释放解码器。 */
@@ -207,47 +213,54 @@ class BangumiPreviewPlayerViewModel(application: Application) : AndroidViewModel
         ?: BiliVideoApi.getPlayUrl(bvid, info.cid)) ?: error("获取播放地址失败，可能需要登录、会员或地区权限")
     val prepared =
       data.copy(durationMs = info.durationSeconds * 1_000L).let(::prioritizePreviewRoutes)
-    // 预览统一取中等清晰度
-    val streamIndex = selectPreferredStreamIndex(prepared.streams, PreferredResolutionMode.MEDIUM)
-    return ResolvedPreview(item.id, prepared.copy(currentStreamIndex = streamIndex))
+    return ResolvedPreview(item.id, bangumiPreviewPlayData(prepared))
   }
 
-  private fun buildMediaSource(resolved: ResolvedPreview, requestGeneration: Long) =
-    runCatching {
+  private fun buildMediaSource(
+    resolved: ResolvedPreview,
+    requestGeneration: Long,
+  ): PreparedPreviewSource {
+    var manifestFile: File? = null
+    return runCatching {
         val manifest = BiliDashManifest.build(resolved.data) ?: error("DASH 清单创建失败")
         // 把清单写入缓存目录的临时 .mpd 文件，供 MediaItem 引用
         val directory = File(getApplication<Application>().cacheDir, "bili_dash_preview")
         if (!directory.exists()) directory.mkdirs()
         val file = File(directory, "preview_${requestGeneration}_${System.nanoTime()}.mpd")
+        manifestFile = file
         file.writeText(manifest, Charsets.UTF_8)
-        // 删除上一个临时清单，避免残留文件
-        activeManifestFile?.takeIf { it != file }?.delete()
-        activeManifestFile = file
         val mediaItem =
           MediaItem.Builder()
             .setUri(Uri.fromFile(file))
             .setMimeType(MimeTypes.APPLICATION_MPD)
             .setMediaId(resolved.itemId)
             .build()
-        DashMediaSource.Factory(cachedDataSourceFactory).createMediaSource(mediaItem)
+        PreparedPreviewSource(
+          DashMediaSource.Factory(cachedDataSourceFactory).createMediaSource(mediaItem),
+          file,
+        )
       }
       .getOrElse {
+        manifestFile?.delete()
         // DASH 构建失败时回退到渐进式（progressive）媒体源
         val stream = resolved.data.streams.getOrNull(resolved.data.currentStreamIndex) ?: throw it
         val video = cachedMediaItem(stream.url, resolved.itemId)
         val audio =
           resolved.data.selectedAudioUrl()?.let { url -> cachedMediaItem(url, resolved.itemId) }
-        if (audio == null) {
-          // 无独立音频流：仅视频渐进源
-          ProgressiveMediaSource.Factory(cachedDataSourceFactory).createMediaSource(video)
-        } else {
-          // 视频 + 音频分别作为渐进源合并播放
-          MergingMediaSource(
-            ProgressiveMediaSource.Factory(cachedDataSourceFactory).createMediaSource(video),
-            ProgressiveMediaSource.Factory(cachedDataSourceFactory).createMediaSource(audio),
-          )
-        }
+        val source =
+          if (audio == null) {
+            // 无独立音频流：仅视频渐进源
+            ProgressiveMediaSource.Factory(cachedDataSourceFactory).createMediaSource(video)
+          } else {
+            // 视频 + 音频分别作为渐进源合并播放
+            MergingMediaSource(
+              ProgressiveMediaSource.Factory(cachedDataSourceFactory).createMediaSource(video),
+              ProgressiveMediaSource.Factory(cachedDataSourceFactory).createMediaSource(audio),
+            )
+          }
+        PreparedPreviewSource(source)
       }
+  }
 
   private fun cachedMediaItem(url: String, itemId: String): MediaItem {
     val uri = Uri.parse(url)
@@ -292,4 +305,6 @@ class BangumiPreviewPlayerViewModel(application: Application) : AndroidViewModel
   }
 
   private data class ResolvedPreview(val itemId: String, val data: PlayUrlData)
+
+  private data class PreparedPreviewSource(val source: MediaSource, val manifestFile: File? = null)
 }

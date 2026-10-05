@@ -72,8 +72,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -164,10 +164,7 @@ internal fun bangumiPreloadDetailsSettled(
 internal fun shouldHideBangumiRecommendationCard(cardId: String?, hiddenCardId: String?): Boolean =
   cardId != null && hiddenCardId != null && cardId == hiddenCardId
 
-/**
- * 卡片返回期间，详情页绘制在保留的番剧根之上。其 Hero 仍是稳定的源图层，
- * 即使该根有意对输入和预览播放保持不活跃。
- */
+/** 卡片返回期间，详情页绘制在保留的番剧根之上。其 Hero 仍是稳定的源图层， 即使该根有意对输入和预览播放保持不活跃。 */
 internal fun shouldRetainBangumiHeroVisuals(
   active: Boolean,
   preloadEnabled: Boolean,
@@ -412,9 +409,10 @@ internal fun BangumiRecommendationScreen(
   val selectedSeason = seasons[selectedItem.stableId]
   val selectedPreviewEpisode =
     remember(selectedSeason) { selectedSeason?.let { selectBangumiPreviewEpisode(it.sections) } }
-  val selectedAutoplayEpisode = selectedSeason?.let {
-    selectBangumiAutoplayEpisode(it.sections, it.episodes)
-  }
+  val selectedAutoplayEpisode =
+    remember(selectedSeason) {
+      selectedSeason?.let { selectBangumiAutoplayEpisode(it.sections, it.episodes) }
+    }
   val selectedPreviewTarget =
     remember(selectedSeason, selectedAutoplayEpisode, selectedPreviewEpisode, selectedItem) {
       val season = selectedSeason ?: return@remember null
@@ -477,45 +475,49 @@ internal fun BangumiRecommendationScreen(
     onSelect(id)
   }
 
-  LaunchedEffect(state.selectedId) {
+  LaunchedEffect(state.selectedId, items) {
     val id = state.selectedId ?: return@LaunchedEffect
     val idx = items.indexOfFirst { it.stableId == id }
     if (idx < 0) return@LaunchedEffect
-    val needCurrent = id !in seasons && id !in errors
-    val needPrev = (idx - 1 >= 0) && items[idx - 1].stableId.let { it !in seasons && it !in errors }
-    val needNext =
-      (idx + 1 < items.size) && items[idx + 1].stableId.let { it !in seasons && it !in errors }
-    if (needCurrent || needPrev || needNext) {
-      val idsToLoad = mutableListOf<String>()
-      if (needCurrent) idsToLoad.add(id)
-      if (needPrev) idsToLoad.add(items[idx - 1].stableId)
-      if (needNext) idsToLoad.add(items[idx + 1].stableId)
-      onRequireDetails(idsToLoad)
-    }
+    val idsToLoad =
+      bangumiImagePreloadItems(items, idx)
+        .filterNot(BangumiRecommendation::isLive)
+        .map(BangumiRecommendation::stableId)
+        .filter { it !in seasons && it !in errors }
+    if (idsToLoad.isNotEmpty()) onRequireDetails(idsToLoad)
   }
 
-  // 推荐轮播是视觉目的地，因此冷启动就绪要覆盖每一项，
-  // 而不只是当前组合的分页邻域。
-  val preloadItems = items.distinctBy(BangumiRecommendation::stableId)
+  // 首屏就绪仅等待当前轮播邻域，避免整轮图片同时占用有限堆内存。
+  val preloadItems =
+    remember(items, selectedIndex) {
+      bangumiImagePreloadItems(items, selectedIndex)
+    }
   val preloadCoverKeys =
-    preloadItems
-      .flatMap { item ->
-        val season = seasons[item.stableId]
-        listOf(
-          recommendationPlaybackCover(item, season),
-          recommendationMainEpisodeCover(item, season),
-        )
+    remember(preloadItems, seasons) {
+      preloadItems
+        .flatMap { item ->
+          val season = seasons[item.stableId]
+          listOf(
+            recommendationPlaybackCover(item, season),
+            recommendationMainEpisodeCover(item, season),
+          )
+        }
+        .filter(String::isNotBlank)
+        .distinct()
+        .map(::bangumiPreviewCoverCacheKey)
+    }
+  val preloadBackgroundKeys =
+    remember(preloadItems) {
+      preloadItems.map { item ->
+        "bangumi-background-bitmap-${item.stableId}"
       }
-      .filter(String::isNotBlank)
-      .distinct()
-      .map(::bangumiPreviewCoverCacheKey)
-  val preloadBackgroundKeys = preloadItems.map { item ->
-    "bangumi-background-bitmap-${item.stableId}"
-  }
+    }
   val preloadPosterKeys =
-    preloadItems
-      .mapNotNull { item -> seasons[item.stableId]?.coverUrl?.takeIf(String::isNotBlank) }
-      .distinct()
+    remember(preloadItems, seasons) {
+      preloadItems
+        .mapNotNull { item -> seasons[item.stableId]?.coverUrl?.takeIf(String::isNotBlank) }
+        .distinct()
+    }
   val seasonRequestsSettled = bangumiPreloadDetailsSettled(preloadItems, seasons, errors)
   val preloadCoversReady = preloadCoverKeys.all { key ->
     key in readyPreviewCoverKeys || LoadedFeedImageRegistry.bitmap(key) != null
@@ -616,74 +618,13 @@ internal fun BangumiRecommendationScreen(
   val blendToItem = items.getOrNull(Math.floorMod(blendToPage, pageCount))
   BoxWithConstraints(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
     if (imageLoadingEnabled) {
-      preloadItems.forEach { item ->
-        val season = seasons[item.stableId]
-        val visualCovers =
-          listOf(
-              "preview" to recommendationPlaybackCover(item, season),
-              "card" to recommendationMainEpisodeCover(item, season),
-            )
-            .filter { (_, url) -> url.isNotBlank() }
-            .distinctBy { (_, url) -> url }
-        visualCovers.forEach { (role, coverUrl) ->
-          CoverImage(
-            coverUrl = coverUrl,
-            contentDescription = null,
-            modifier = Modifier.size(1.dp).graphicsLayer { alpha = 0f },
-            shape = RectangleShape,
-            enforceAspectRatio = false,
-            requestWidth = 1600,
-            requestHeight = 900,
-            loadKey = "bangumi-$role-preload-${item.stableId}",
-            bitmapCacheKey = bangumiPreviewCoverCacheKey(coverUrl),
-            alwaysLoad = true,
-            loadingEnabled = true,
-            retainBitmap = true,
-            onBitmapLoaded = {
-              readyPreviewCoverKeys = readyPreviewCoverKeys + bangumiPreviewCoverCacheKey(coverUrl)
-            },
-            fadeIn = false,
-          )
-        }
-        CoverImage(
-          coverUrl = item.bannerUrl,
-          contentDescription = null,
-          modifier = Modifier.size(1.dp).graphicsLayer { alpha = 0f },
-          shape = RectangleShape,
-          enforceAspectRatio = false,
-          requestWidth = 1920,
-          requestHeight = 720,
-          loadKey = "bangumi-background-preload-${item.stableId}",
-          bitmapCacheKey = "bangumi-background-bitmap-${item.stableId}",
-          useOriginalSource = true,
-          alwaysLoad = true,
-          loadingEnabled = true,
-          retainBitmap = true,
-          onBitmapLoaded = {
-            readyBackgroundKeys = readyBackgroundKeys + "bangumi-background-bitmap-${item.stableId}"
-          },
-          fadeIn = false,
-          contentScale = ContentScale.Crop,
-        )
-        season?.coverUrl?.takeIf(String::isNotBlank)?.let { posterUrl ->
-          CoverImage(
-            coverUrl = posterUrl,
-            contentDescription = null,
-            modifier = Modifier.size(1.dp).graphicsLayer { alpha = 0f },
-            shape = RectangleShape,
-            enforceAspectRatio = false,
-            requestWidth = 360,
-            requestHeight = 480,
-            loadKey = "bangumi-poster-preload-${item.stableId}",
-            bitmapCacheKey = posterUrl,
-            alwaysLoad = true,
-            loadingEnabled = true,
-            onBitmapLoaded = { readyPosterKeys = readyPosterKeys + posterUrl },
-            fadeIn = false,
-            contentScale = ContentScale.Fit,
-          )
-        }
-      }
+      BangumiImagePreload(
+        items = preloadItems,
+        seasons = seasons,
+        onPreviewCoverLoaded = { readyPreviewCoverKeys = readyPreviewCoverKeys + it },
+        onBackgroundLoaded = { readyBackgroundKeys = readyBackgroundKeys + it },
+        onPosterLoaded = { readyPosterKeys = readyPosterKeys + it },
+      )
     }
     val screenHeight = maxHeight
     val screenHeightPx = with(LocalDensity.current) { screenHeight.toPx() }
@@ -731,12 +672,12 @@ internal fun BangumiRecommendationScreen(
           controlMode &&
           !verticalSettling &&
           controlLevel in
-          setOf(
-            BangumiControlLevel.HERO,
-            BangumiControlLevel.EXPLORE_NAV,
-            BangumiControlLevel.EXPLORE_CONTENT,
-            BangumiControlLevel.EXPLORE_HERO,
-          ),
+            setOf(
+              BangumiControlLevel.HERO,
+              BangumiControlLevel.EXPLORE_NAV,
+              BangumiControlLevel.EXPLORE_CONTENT,
+              BangumiControlLevel.EXPLORE_HERO,
+            )
     ) {
       when (controlLevel) {
         BangumiControlLevel.HERO -> onControlLevelChanged(BangumiControlLevel.ROOT)
@@ -848,8 +789,7 @@ internal fun BangumiRecommendationScreen(
         controlFocusRestoreRequest = controlFocusRestoreRequest,
         returnAnchor = exploreViewModel::returnAnchor,
         onRememberReturnAnchor = exploreViewModel::rememberReturnAnchor,
-        onUpdateReturnAnchorFollowingScroll =
-          exploreViewModel::updateReturnAnchorFollowingScroll,
+        onUpdateReturnAnchorFollowingScroll = exploreViewModel::updateReturnAnchorFollowingScroll,
         onUpdateReturnAnchorSourceBounds = exploreViewModel::updateReturnAnchorSourceBounds,
         onConsumeReturnAnchor = exploreViewModel::consumeReturnAnchor,
         modifier = Modifier.fillMaxSize(),
@@ -1073,8 +1013,7 @@ private fun BangumiRecommendationFallbackWithExplore(
         onOpenIndex = onOpenIndex,
         returnAnchor = exploreViewModel::returnAnchor,
         onRememberReturnAnchor = exploreViewModel::rememberReturnAnchor,
-        onUpdateReturnAnchorFollowingScroll =
-          exploreViewModel::updateReturnAnchorFollowingScroll,
+        onUpdateReturnAnchorFollowingScroll = exploreViewModel::updateReturnAnchorFollowingScroll,
         onUpdateReturnAnchorSourceBounds = exploreViewModel::updateReturnAnchorSourceBounds,
         onConsumeReturnAnchor = exploreViewModel::consumeReturnAnchor,
         modifier = Modifier.fillMaxSize(),
@@ -1431,14 +1370,14 @@ private fun BangumiRecommendationHero(
             onHeroCardTransitionFinished = onHeroCardTransitionFinished,
             onOpen = onOpenMainEpisode,
             onOpenLive = onOpenLive,
-          onGestureStart = onPreviewCardGestureStart,
-          onGestureEnd = onPreviewCardGestureEnd,
-          heroFocusRequester = heroFocusRequester,
-          controlMode = controlMode,
-          controlLevel = controlLevel,
-          onControlHeroMove = onControlHeroMove,
-          onControlHeroDown = onControlHeroDown,
-        )
+            onGestureStart = onPreviewCardGestureStart,
+            onGestureEnd = onPreviewCardGestureEnd,
+            heroFocusRequester = heroFocusRequester,
+            controlMode = controlMode,
+            controlLevel = controlLevel,
+            onControlHeroMove = onControlHeroMove,
+            onControlHeroDown = onControlHeroDown,
+          )
         }
       }
     }
@@ -1774,7 +1713,9 @@ private fun BangumiCardStack(
         Modifier.clickable(
           interactionSource = interactionSource,
           indication = null,
-        ) { openSelected() }
+        ) {
+          openSelected()
+        }
       } else {
         Modifier
       }
@@ -1805,11 +1746,7 @@ private fun BangumiCardStack(
               enabled = controlMode && controlLevel == BangumiControlLevel.HERO && selected,
               shape = VideoShapeTokens.Card,
               onKeyEvent = { event ->
-                if (
-                  !selected ||
-                    !controlMode ||
-                    controlLevel != BangumiControlLevel.HERO
-                ) {
+                if (!selected || !controlMode || controlLevel != BangumiControlLevel.HERO) {
                   false
                 } else {
                   when (event.nativeKeyEvent.keyCode) {
@@ -1820,7 +1757,9 @@ private fun BangumiCardStack(
                           event.nativeKeyEvent.repeatCount == 0
                       ) {
                         onControlHeroMove(
-                          if (event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+                          if (
+                            event.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT
+                          )
                             -1
                           else 1
                         )

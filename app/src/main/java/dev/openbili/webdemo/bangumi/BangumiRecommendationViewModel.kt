@@ -6,11 +6,11 @@ import dev.openbili.webdemo.api.BangumiRecommendation
 import dev.openbili.webdemo.api.BangumiSeason
 import dev.openbili.webdemo.api.BiliBangumiApi
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -161,13 +161,7 @@ class BangumiRecommendationViewModel : ViewModel() {
       )
     }
 
-    ensureAllDetails()
-  }
-
-  private fun ensureAllDetails() {
-    _state.value.items.filterNot(BangumiRecommendation::isLive).forEach { item ->
-      loadDetailIfNeeded(item.stableId)
-    }
+    ensureAdjacentDetails()
   }
 
   private fun ensureAdjacentDetails() {
