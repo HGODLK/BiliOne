@@ -17,9 +17,8 @@ import org.junit.runner.RunWith
  * steps are guarded so a slow/failed response degrades to fewer rules rather than aborting the
  * collection — the profile only records what actually executed.
  *
- * 覆盖冷启动、首页、公共分区、搜索浮层、我的/历史、设置和音乐播放页面。平板采集时，番剧推荐页重组触发应用堆溢出，
- * 因此本轮暂不进入该路径。视频详情页在现有 nonMinifiedRelease 产物中会触发 ART VerifyError，故也不进入；
- * 没有稳定无障碍节点的自绘控件不使用坐标表示。
+ * 覆盖冷启动、首页、公共分区、搜索浮层、番剧推荐页、我的/历史、设置和音乐播放页面。
+ * 视频详情页在现有 nonMinifiedRelease 产物中会触发 ART VerifyError，故不进入；没有稳定无障碍节点的自绘控件不使用坐标表示。
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -94,8 +93,14 @@ class BaselineProfileGenerator {
         waitForDescription("搜索浮层关闭后返回首页", "打开音乐播放器", 3_000)
       }
 
-      // 番剧推荐页在平板横屏采集中触发应用主进程 OOM，本轮保留该入口为未测状态。
-      // 5. 根页签：我的。未登录时只进入稳定的空态/错误态框架，不执行账号写操作。
+      // 5. 番剧推荐页：进入公开推荐内容并等待页面标题出现，不打开详情或播放内容。
+      val bangumiClicked = clickText("番剧")
+      record("番剧根页点击", "text:番剧", bangumiClicked)
+      if (bangumiClicked) {
+        waitForText("番剧推荐页面", "本期推荐", 12_000)
+      }
+
+      // 6. 根页签：我的。只进入现有页面，不执行账号写操作。
       val myClicked = clickText("我的")
       record("我的根页点击", "text:我的", myClicked)
       if (myClicked) {
@@ -119,7 +124,7 @@ class BaselineProfileGenerator {
       record("返回首页入口点击", "text:首页", homeClicked)
       waitForDescription("首页音乐入口", "打开音乐播放器", 5_000)
 
-      // 6. 音乐界面：使用现有无障碍描述进入，并用现有“回到首页”退出。账号、收藏夹和
+      // 7. 音乐界面：使用现有无障碍描述进入，并用现有“回到首页”退出。账号、收藏夹和
       // 网络内容不是 Profile 的前置条件；页面在未登录/空收藏夹状态也会完成框架绘制。
       if (waitForDescription("音乐播放器入口", "打开音乐播放器", 3_000)) {
         val musicClicked = clickDescription("打开音乐播放器")
