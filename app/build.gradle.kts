@@ -57,8 +57,8 @@ android {
     minSdk = 23
     targetSdk = 37
     // Increment when launcher artwork changes so OEM launchers invalidate their icon cache.
-    versionCode = 11
-    versionName = "0.5.0"
+    versionCode = 12
+    versionName = "0.6.0"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true
     buildConfigField(
