@@ -1,21 +1,12 @@
-/.gradle/
-/.kotlin/
-/.idea/
-/local.properties
-/**/build/
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
 *.iml
 *.jks
 *.keystore
-/keystore/
-/keystore.properties
-captures/
-/artifacts/
+keystore.properties
 *.apk
 *.aab
-/字体/*.7z
-
-# 内部代理文档与构建产物：只保留本地，不进版本库
-/Agent.md
-/Agent111.md
-/app/src/release/baselineProfiles/
-# Release Baseline/Startup Profiles are checked in as reproducible release inputs.
+captures/

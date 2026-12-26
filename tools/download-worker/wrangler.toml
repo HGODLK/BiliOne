@@ -1,0 +1,12 @@
+name = "bilione-proxy"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+routes = [{ pattern = "bili.shuyunrainbow.cn", custom_domain = true }]
+
+[vars]
+# 仓库建好后填“用户名/仓库名”，和应用里 Releases.kt 的 UpdateRepository 一致。
+REPOSITORY = ""
+
+[observability]
+enabled = true

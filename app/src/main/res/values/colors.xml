@@ -1,0 +1,4 @@
+<resources>
+    <!-- 与界面底色一致，冷启动时不会先闪一屏别的颜色。 -->
+    <color name="window">#FFFFFF</color>
+</resources>
